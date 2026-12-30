@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+#
+# niri-force-kill-window
+# 通过鼠标点击强制结束 (SIGKILL) 任意窗口。支持单体强杀与进程树强杀。
+
+# ==========================================
+# 0. 参数解析
+# ==========================================
+# KILL_FAMILY: 是否启用进程树模式（连同父/子进程一并杀死）
+KILL_FAMILY=false
+# SHOW_HELP: 是否仅显示帮助信息
+SHOW_HELP=false
+
+while [[ "$#" -gt 0 ]]; do
+    case $1 in
+        -f|--family) KILL_FAMILY=true ;;    # 杀死整个进程树
+        -h|--help) SHOW_HELP=true ;;        # 显示帮助
+        *) echo "Unknown option: $1"; exit 1 ;;
+    esac
+    shift   # 移动到下一个参数
+done
+
+# ==========================================
+# 1. 多语言 (Locale) 自适应支持与帮助信息
+# ==========================================
+if [[ "${LANG}" == zh_* ]]; then
+    STR_HELP="用法: niri-force-kill-window [选项]
+
+通过鼠标点击，使用 SIGKILL 强制结束无响应的窗口。
+自动兼容 Wayland 原生应用与 XWayland 代理应用。
+
+选项:
+  -f, --family   结束该窗口及其关联的整个进程树 (适用于会不断自动重启窗口的程序)
+  -h, --help     显示此帮助信息并退出"
+
+    STR_ERR_DEP_TITLE="依赖缺失"
+    STR_ERR_DEP_MSG="缺少必需命令: %s\n请尝试安装: %s"
+    STR_ERR_INFO_TITLE="获取信息失败"
+    STR_ERR_INFO_MSG="无法获取窗口或进程信息。"
+    STR_ERR_KILL_TITLE="结束失败"
+    STR_ERR_KILL_MSG="无法提取目标真实 PID。"
+    
+    STR_SUCC_TITLE="强制结束 (%s)"
+    STR_SUCC_MSG_SINGLE="应用: %s\n已终止目标窗口进程 (PID: %s)。"
+    STR_SUCC_MSG_FAMILY="应用: %s\n进程树已清理: 成功终止 %s 个相关进程。"
+    STR_UNKNOWN_APP="未知应用"
+else
+    STR_HELP="Usage: niri-force-kill-window [OPTIONS]
+
+Force kill (SIGKILL) an unresponsive window via mouse click.
+Automatically compatible with native Wayland and XWayland apps.
+
+Options:
+  -f, --family   Kill the entire process tree associated with the window
+  -h, --help     Show this help message and exit"
+
+    STR_ERR_DEP_TITLE="Missing Dependency"
+    STR_ERR_DEP_MSG="Command not found: %s\nPlease install: %s"
+    STR_ERR_INFO_TITLE="Info Error"
+    STR_ERR_INFO_MSG="Could not determine window or process information."
+    STR_ERR_KILL_TITLE="Kill Failed"
+    STR_ERR_KILL_MSG="Could not extract target real PID."
+    
+    STR_SUCC_TITLE="Force Killed (%s)"
+    STR_SUCC_MSG_SINGLE="App: %s\nTarget window process (PID: %s) terminated."
+    STR_SUCC_MSG_FAMILY="App: %s\nProcess tree cleaned: %s processes terminated."
+    STR_UNKNOWN_APP="Unknown App"
+fi
+
+if [[ "$SHOW_HELP" == true ]]; then
+    echo -e "$STR_HELP"
+    exit 0
+fi
+
+# ==========================================
+# 2. 环境与依赖检查
+# ==========================================
+# 检查某个命令是否存在，缺失则弹出通知或打印错误后退出
+check_dependency() {
+    local cmd="$1" pkg="$2"
+    if ! command -v "$cmd" &> /dev/null; then
+        # 格式化错误消息
+        local msg; printf -v msg "$STR_ERR_DEP_MSG" "$cmd" "$pkg"
+        # 优先使用 notify-send 弹窗提示，否则回退到 stderr 输出
+        if command -v notify-send &> /dev/null; then
+            notify-send "$STR_ERR_DEP_TITLE" "$msg" -u critical -i dialog-error
+        else
+            echo -e "[${STR_ERR_DEP_TITLE}]\n${msg}" >&2
+        fi
+        exit 1
+    fi
+}
+
+# niri: 窗口管理器本身，需要用 niri msg pick-window 选取窗口
+check_dependency "niri" "niri"
+# notify-send: 用于发送桌面通知 (libnotify)
+check_dependency "notify-send" "libnotify"
+# xprop: 用于获取 XWayland 窗口的真实 PID (xorg-xprop)
+check_dependency "xprop" "xorg-xprop"
+
+# 发送桌面通知并播放错误提示音
+notify_and_play() {
+    local title="$1" msg="$2"
+    # -a 指定应用名，-i 指定图标
+    notify-send "$title" "$msg" -a "Window Killer" -i application-exit
+    # 如果安装了 PipeWire，异步播放系统错误音效（不阻塞主流程）
+    if command -v pw-play &> /dev/null; then
+        pw-play /usr/share/sounds/freedesktop/stereo/dialog-error.oga >/dev/null 2>&1 &
+    fi
+}
+
+# ==========================================
+# 3. 抓取目标窗口与协议鉴定
+# ==========================================
+# 通过 niri 的 IPC 接口让用户点选窗口，获取窗口信息
+# 若用户取消选择（如按 Esc）则静默退出
+if ! output=$(niri msg pick-window 2>/dev/null); then exit 0; fi
+# 输出为空说明没有选中窗口
+if [[ -z "$output" ]]; then exit 0; fi
+
+# 从 pick-window 输出中提取 PID（正则匹配 "PID: <数字>"）
+pid=$(grep -oP 'PID:\s*\K\d+' <<< "$output")
+# 从 pick-window 输出中提取 App ID（正则匹配 'App ID: "<字符串>"'）
+app_id=$(grep -oP 'App ID:\s*"\K[^"]+' <<< "$output")
+# 若无 App ID 则显示"未知应用"
+app_name="${app_id:-$STR_UNKNOWN_APP}"
+
+# 没有拿到 PID 就无法操作，静默退出
+if [[ -z "$pid" ]]; then exit 0; fi
+# 检查 /proc/<pid>/comm 是否存在，确认进程仍然存活
+if [[ ! -f "/proc/$pid/comm" ]]; then
+    notify-send "$STR_ERR_INFO_TITLE" "$STR_ERR_INFO_MSG" -a "Window Killer" -i dialog-error
+    exit 1
+fi
+
+# 读取进程名称（/proc/<pid>/comm 中存储的是进程的命令名）
+process_name=$(<"/proc/$pid/comm")
+# 转为小写，方便后续做不区分大小写的匹配
+process_name_lower="${process_name,,}"
+
+# 判断窗口协议类型：如果进程名包含 "xwayland"，则该窗口是 XWayland 代理应用
+if [[ "$process_name_lower" == *"xwayland"* ]]; then
+    proto_str="XWayland"
+    # 短暂等待，确保 X11 焦点已切换到被点选的窗口
+    sleep 0.05
+    # 获取当前活跃的 X11 窗口 ID（_NET_ACTIVE_WINDOW 属性）
+    active_wid=$(xprop -root -notype _NET_ACTIVE_WINDOW 2>/dev/null | grep -o '0x[0-9a-fA-F]\+')
+    # 通过窗口 ID 获取该 X11 窗口背后的真实 PID（_NET_WM_PID 属性）
+    real_pid=$(xprop -id "$active_wid" -notype _NET_WM_PID 2>/dev/null | grep -oP '\d+')
+else
+    # Wayland 原生窗口：niri 直接返回的就是真实 PID
+    proto_str="Wayland"
+    real_pid="$pid"
+fi
+
+# 如果最终无法拿到真实 PID，报错退出
+if [[ -z "$real_pid" ]]; then
+    notify-send "$STR_ERR_KILL_TITLE" "$STR_ERR_KILL_MSG" -a "Window Killer" -i dialog-error
+    exit 1
+fi
+
+# ==========================================
+# 4. 执行击杀逻辑 (单体 / 进程树)
+# ==========================================
+if [[ "$KILL_FAMILY" == true ]]; then
+    # --- 进程树连根拔起模式 ---
+    # app_root: 最终要杀掉的进程树根节点 PID
+    app_root=$real_pid
+    # current: 当前向上遍历的 PID
+    current=$real_pid
+
+    # 通过解析 /proc/<pid>/stat 文件，逐级向上溯源父进程
+    # 直到遇到 init(PID 1)、桌面环境、shell 等关键进程为止
+    while true; do
+        stat_file="/proc/$current/stat"
+        # 进程已退出或不可读，停止溯源
+        if [[ ! -r "$stat_file" ]]; then break; fi
+        
+        stat_content=$(<"$stat_file")
+        # 提取进程名：stat 格式为 "<pid> (<name>) <state> <ppid> ..."
+        # 先去掉 "pid (" 前缀
+        pname="${stat_content#*(}"
+        # 再去掉 ")" 后缀，得到纯进程名
+        pname="${pname%)*}"
+        
+        # 提取剩余字段，跳过 state(第3列)，读取 ppid(第4列)
+        rest="${stat_content##*) }"
+        read -r _ ppid _ <<< "$rest"
+        
+        # 父进程为 0(init) 或 1(systemd)，说明已到顶层，停止
+        if [[ -z "$ppid" || "$ppid" == "1" || "$ppid" == "0" ]]; then break; fi
+        # 父进程属于桌面环境/窗口管理器/shell 等系统进程，不应杀死，停止
+        if [[ "$pname" =~ ^(systemd|niri|dms|bash|zsh|fish|tmux|screen|xwayland.*|sshd|login|init|sway|hyprland)$ ]]; then
+            break
+        fi
+        
+        # 继续向上追溯
+        app_root=$ppid
+        current=$ppid
+    done
+
+    # 递归收集 app_root 及其所有后代进程的 PID
+    get_descendants() {
+        local p=$1
+        echo "$p"
+        # pgrep -P: 列出以 $p 为父进程的所有子进程
+        for c in $(pgrep -P "$p" 2>/dev/null); do
+            get_descendants "$c"
+        done
+    }
+
+    family_pids=$(get_descendants "$app_root")
+    # 统计将要杀死的进程数量
+    pid_count=$(echo "$family_pids" | wc -w)
+
+    # SIGKILL (-9) 强制杀死整个进程树
+    kill -9 $family_pids 2>/dev/null
+    
+    printf -v final_title "$STR_SUCC_TITLE" "$proto_str"
+    printf -v final_msg "$STR_SUCC_MSG_FAMILY" "$app_name" "$pid_count"
+
+else
+    # --- 单一窗口进程精准击杀模式 (默认) ---
+    # 仅杀死 real_pid 对应的单个进程
+    kill -9 "$real_pid" 2>/dev/null
+    
+    printf -v final_title "$STR_SUCC_TITLE" "$proto_str"
+    printf -v final_msg "$STR_SUCC_MSG_SINGLE" "$app_name" "$real_pid"
+fi
+
+# 战果汇报：发送桌面通知 + 播放提示音
+notify_and_play "$final_title" "$final_msg"

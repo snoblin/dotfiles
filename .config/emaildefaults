@@ -1,0 +1,7 @@
+[Defaults]
+Profile=默认
+
+[PROFILE_默认]
+EmailClient[$e]=org.mozilla.Thunderbird.desktop
+ServerType=
+TerminalClient=false

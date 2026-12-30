@@ -1,0 +1,123 @@
+/* DMS Matugen Zen Browser Theme */
+:root {
+  --zen-primary-color: #43609c !important;
+  --toolbarbutton-icon-fill: #294882 !important;
+  --toolbar-field-color: #1a1b20 !important;
+  --tab-selected-textcolor: #294882 !important;
+  --toolbar-color: #1a1b20 !important;
+  --arrowpanel-color: #1a1b20 !important;
+  --arrowpanel-background: #eeedf3 !important;
+  --sidebar-text-color: #1a1b20 !important;
+  --zen-main-browser-background: #faf9fe !important;
+  --zen-main-browser-background-toolbar: #faf9fe !important;
+}
+
+#zen-browser-background {
+  --zen-main-browser-background: #faf9fe !important;
+  --zen-background-opacity: 1 !important;
+}
+
+#zen-toolbar-background {
+  --zen-main-browser-background-toolbar: #faf9fe !important;
+  --zen-background-opacity: 1 !important;
+}
+
+.sidebar-placesTree {
+  background-color: #eeedf3 !important;
+}
+
+#zen-workspaces-button {
+  background-color: #eeedf3 !important;
+}
+
+#TabsToolbar {
+  background-color: #faf9fe !important;
+}
+
+.urlbar-background {
+  background-color: #eeedf3 !important;
+}
+
+.urlbar-input::selection {
+  color: #ffffff !important;
+  background-color: #294882 !important;
+}
+
+.urlbarView-url {
+  color: #444750 !important;
+}
+
+toolbar .toolbarbutton-1 {
+  &:not([disabled]) {
+    &:is([open], [checked])
+      > :is(
+        .toolbarbutton-icon,
+        .toolbarbutton-text,
+        .toolbarbutton-badge-stack
+      ) {
+      fill: #294882
+    }
+  }
+}
+
+.identity-color-blue {
+  --identity-tab-color: #244c95 !important;
+  --identity-icon-color: #244c95 !important;
+}
+
+.identity-color-turquoise {
+  --identity-tab-color: #294882 !important;
+  --identity-icon-color: #294882 !important;
+}
+
+.identity-color-green {
+  --identity-tab-color: #238f33 !important;
+  --identity-icon-color: #238f33 !important;
+}
+
+.identity-color-yellow {
+  --identity-tab-color: #958f00 !important;
+  --identity-icon-color: #958f00 !important;
+}
+
+.identity-color-orange {
+  --identity-tab-color: #787400 !important;
+  --identity-icon-color: #787400 !important;
+}
+
+.identity-color-red {
+  --identity-tab-color: #9b314f !important;
+  --identity-icon-color: #9b314f !important;
+}
+
+.identity-color-pink {
+  --identity-tab-color: #5874a9 !important;
+  --identity-icon-color: #5874a9 !important;
+}
+
+.identity-color-purple {
+  --identity-tab-color: #43609c !important;
+  --identity-icon-color: #43609c !important;
+}
+
+#zen-appcontent-navbar-container {
+  background-color: #faf9fe !important;
+}
+
+#PanelUI-menu-button .toolbarbutton-icon,
+#downloads-button .toolbarbutton-icon,
+#unified-extensions-button .toolbarbutton-icon {
+  fill: #294882 !important;
+  color: #294882 !important;
+}
+
+#PanelUI-menu-button .toolbarbutton-badge-stack,
+#downloads-button .toolbarbutton-badge-stack,
+#unified-extensions-button .toolbarbutton-badge-stack {
+  fill: #294882 !important;
+  color: #294882 !important;
+}
+
+toolbar .toolbarbutton-1 > .toolbarbutton-icon {
+  fill: #294882 !important;
+}

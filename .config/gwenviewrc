@@ -1,0 +1,14 @@
+[General]
+LastUsedVersion=210800
+
+[MainWindow]
+MenuBar=Disabled
+
+[Recent Files]
+File1[$e]=$HOME/Pictures/【哲风壁纸】天空云彩-山地风光.png
+File2[$e]=$HOME/Downloads/새 폴더 (2)/HS2ChaF_20250922180351030_완.png
+Name1[$e]=【哲风壁纸】天空云彩-山地风光.png
+Name2[$e]=HS2ChaF_20250922180351030_완.png
+
+[SideBar]
+InformationSplitterSizes=208,247

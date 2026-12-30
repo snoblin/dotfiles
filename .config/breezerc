@@ -1,0 +1,10 @@
+[Common]
+OutlineEnabled=true
+OutlineIntensity=OutlineMedium
+RoundedCorners=true
+
+[Style]
+MenuOpacity=80
+
+[Windeco]
+ButtonSize=ButtonSmall

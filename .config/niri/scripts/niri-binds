@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+
+# ============================================================
+# niri-binds: 快捷键查看器
+# 从 niri 配置文件中提取所有带有 hotkey-overlay-title 的快捷键，
+# 然后用 fzf 在浮动终端中展示，方便用户随时查阅。
+# ============================================================
+
+NIRI_DIR="$HOME/.config/niri"
+
+# === 界面尺寸设置 (在这里微调，下方的所有终端会自动应用) ===
+# MENU_WIDTH: 终端窗口宽度（以字符列为单位）
+# MENU_HEIGHT: 终端窗口高度（以字符行为单位）
+MENU_WIDTH=90
+MENU_HEIGHT=20
+
+# 检查配置目录是否存在
+if [[ ! -d "$NIRI_DIR" ]]; then
+    echo "Error: 找不到配置目录 $NIRI_DIR"
+    exit 1
+fi
+
+# === 提取快捷键信息 ===
+# 整个管道流程：
+#   1. grep -Rh          递归搜索所有 .kdl 文件中包含 hotkey-overlay-title= 的行
+#   2. grep -v '//'      过滤掉被注释掉的行（以 // 开头）
+#   3. sed -n -E         用正则提取：快捷键组合 | 标题文字 的格式
+#      - 匹配模式：行首空白 + 快捷键 + hotkey-overlay-title="标题"
+#      - 替换为：快捷键|标题
+#   4. sed -E            清理 | 前的多余空白
+#   5. column -t -s '|'  以 | 为分隔符，用 column 对齐成两列表格
+MENU_ITEMS=$(grep -Rh 'hotkey-overlay-title=' "$NIRI_DIR" --include="*.kdl" | \
+             grep -v '^[ \t]*//' | \
+             sed -n -E 's/^[ \t]*(.*)[ \t]+hotkey-overlay-title="([^"]+)".*/\1|\2/p' | \
+             sed -E 's/[ \t]*\|/\|/' | \
+             column -t -s '|')
+
+if [[ -z "$MENU_ITEMS" ]]; then
+    echo "没有找到有效的快捷键配置。"
+    exit 1
+fi
+
+# === 构建 fzf 命令 ===
+# --reverse: 结果从上往下排列（匹配项在下方）
+# --prompt: 提示符前缀，使用 󰌌 图标
+# --info=hidden: 隐藏匹配数量等信息
+# --border=none: 无边框
+# > /dev/null: 选择后不输出结果（此脚本仅用于展示，不执行操作）
+FZF_CMD="echo \"$MENU_ITEMS\" | fzf --reverse --prompt='󰌌 快捷键: ' --info=hidden --border=none > /dev/null"
+
+# === 动态检测终端模拟器并启动 ===
+# 按优先级依次检测 kitty → foot → alacritty → wezterm → $TERMINAL 环境变量
+# 每个终端使用各自的窗口尺寸参数来创建一个大小合适的浮动窗口
+# --class "niri-hotkey-menu": 设置窗口的 app-id，以便在 window rules 中匹配为浮动窗口
+if command -v kitty >/dev/null 2>&1; then
+    kitty --class "niri-hotkey-menu" --title "快捷键菜单" \
+          -o remember_window_size=no -o initial_window_width=${MENU_WIDTH}c -o initial_window_height=${MENU_HEIGHT}c \
+          bash -c "$FZF_CMD"
+
+elif command -v foot >/dev/null 2>&1; then
+    foot --app-id "niri-hotkey-menu" --title "快捷键菜单" \
+         --window-size-chars=${MENU_WIDTH}x${MENU_HEIGHT} \
+         bash -c "$FZF_CMD"
+
+elif command -v alacritty >/dev/null 2>&1; then
+    alacritty --class "niri-hotkey-menu" --title "快捷键菜单" \
+              -o window.dimensions.columns=${MENU_WIDTH} -o window.dimensions.lines=${MENU_HEIGHT} \
+              -e bash -c "$FZF_CMD"
+
+elif command -v wezterm >/dev/null 2>&1; then
+    # wezterm 不支持直接设置字符尺寸，使用默认大小
+    wezterm start --class "niri-hotkey-menu" -- bash -c "$FZF_CMD"
+
+elif [[ -n "$TERMINAL" ]]; then
+    # 回退到系统默认终端（通过 $TERMINAL 环境变量指定）
+    $TERMINAL -e bash -c "$FZF_CMD"
+
+else
+    echo "Error: 未检测到支持的终端模拟器。"
+    # 如果连终端都没有，尝试用 fuzzel 的 dmenu 模式作为最终降级方案
+    if command -v fuzzel >/dev/null 2>&1; then
+         # Fuzzel 降级方案也会自动读取顶层变量
+         echo "$MENU_ITEMS" | fuzzel --dmenu -i -p "󰌌 快捷键: " -w ${MENU_WIDTH} > /dev/null
+    fi
+fi
